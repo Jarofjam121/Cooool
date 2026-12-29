@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Волшебный лес · Скин-игра 🌿</title>
+<title>Уворачивайся от падающих гирь</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   html,body { height:100%; }
@@ -146,8 +146,8 @@
 </head>
 <body>
   <div class="card">
-    <h1>Волшебный лес 🌿</h1>
-    <div class="sub">Слева выбирай скин, справа следи за счётом. Гири с бантиком 🎀 не догоняют?!</div>
+    <h1>Jump and dodge</h1>
+    <div class="sub">Собирай капли и избегай гири,не дай себя победить!</div>
 
     <div class="layout">
       <div class="panel" id="skinPanel">
@@ -168,12 +168,12 @@
     </div>
 
     <div class="overlay" id="overlay">
-      <h2 id="ovTitle">Готова?</h2>
-      <p id="ovText">Собирай светящиеся капельки 💧<br>и уворачивайся от гирь 🎀</p>
+      <h2 id="ovTitle">Жми по готовности</h2>
+      <p id="ovText">Собирай светящиеся капельки <br>и уворачивайся от гирь </p>
       <button class="btn" id="ovStart">✨ Начать</button>
     </div>
 
-    <div class="foot">Сделано с ❤️ · работает прямо в браузере</div>
+    <div class="foot">По вопросам @Prec1ousss_1</div>
   </div>
 
 <script>
@@ -376,9 +376,9 @@ ovStart.addEventListener('click', start);
 function gameOver(){
   state.running=false; state.over=true;
   if(state.score>best){ best=state.score; localStorage.setItem('ballBest',best); bestEl.textContent=best; }
-  ovTitle.textContent='Ой-ой! 💥';
+  ovTitle.textContent='Попробуй сыграть снова'';
   ovText.innerHTML='Твой счёт: <b>'+state.score+'</b><br>Рекорд: <b>'+best+'</b>';
-  startBtn.textContent='🌿 Ещё раз'; ovStart.textContent='🌿 Ещё раз';
+  startBtn.textContent='Еще раз'''; ovStart.textContent='🌿 Ещё раз';
   overlay.classList.remove('hidden');
 }
 
