@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Волшебный лес · Ракушка 🐚</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { height:100%; }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    min-height:100vh;
+    background: linear-gradient(160deg,#0b2818 0%,#14532d 40%,#1a3a2a 70%,#3a2c0f 100%);
+    color:#f3f9ec;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+  }
+  body::before {
+    content:""; position:fixed; inset:-50%;
+    background:
+      radial-gradient(circle at 25% 30%, rgba(134,239,172,.18), transparent 42%),
+      radial-gradient(circle at 75% 65%, rgba(250,204,21,.14), transparent 40%),
+      radial-gradient(circle at 50% 90%, rgba(16,185,129,.15), transparent 45%);
+    animation: drift 18s ease-in-out infinite alternate;
+    z-index:0;
+  }
+  @keyframes drift { from{transform:translate(-3%,-2%) scale(1)} to{transform:translate(3%,2%) scale(1.06)} }
+
+  .card {
+    position:relative; z-index:1;
+    width:min(560px,94vw);
+    background:rgba(245,255,240,.07);
+    border:1px solid rgba(180,255,200,.22);
+    border-radius:24px;
+    padding:28px;
+    backdrop-filter: blur(14px);
+    box-shadow: 0 24px 60px rgba(0,0,0,.45);
+    text-align:center;
+  }
+  h1 {
+    font-size:1.9rem; font-weight:700; letter-spacing:.5px;
+    background:linear-gradient(90deg,#a7f3d0,#fde68a,#86efac);
+    -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    margin-bottom:6px;
+  }
+  .sub { color:rgba(240,255,235,.75); font-size:.95rem; margin-bottom:18px; }
+  .hud { display:flex; justify-content:space-between; margin-bottom:12px; font-weight:600; }
+  .hud span b { color:#fde68a; }
+
+  #game {
+    width:100%; height:380px;
+    background:rgba(4,20,10,.4);
+    border-radius:16px;
+    border:1px solid rgba(180,255,200,.2);
+    display:block;
+    touch-action:none;
+    cursor:none;
+  }
+
+  .btn {
+    margin-top:18px;
+    padding:14px 44px;
+    font-size:1.05rem; font-weight:700; letter-spacing:.5px;
+    color:#14321f;
+    background:linear-gradient(90deg,#a7f3d0,#fde68a);
+    border:none; border-radius:999px;
+    cursor:pointer;
+    box-shadow:0 8px 24px rgba(167,243,208,.4);
+    transition: transform .15s, box-shadow .15s;
+  }
+  .btn:hover { transform:translateY(-3px) scale(1.03); box-shadow:0 12px 30px rgba(253,230,138,.55); }
+  .btn:active { transform:scale(.97); }
+
+  .overlay {
+    position:absolute; inset:0; z-index:2;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background:rgba(6,24,14,.72); border-radius:24px;
+    backdrop-filter: blur(6px);
+    transition: opacity .3s;
+  }
+  .overlay.hidden { opacity:0; pointer-events:none; }
+  .overlay h2 { font-size:2rem; margin-bottom:10px; }
+  .overlay p { color:rgba(240,255,235,.8); margin-bottom:20px; line-height:1.6; }
+  .foot { margin-top:14px; font-size:.8rem; color:rgba(240,255,235,.5); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Волшебный лес 🌿</h1>
+    <div class="sub">Води мышкой (или пальцем) — собирай светящиеся капельки 💧 и не дай гире с бантиком себя задеть 💪</div>
+
+    <div class="hud">
+      <span>Счёт: <b id="score">0</b></span>
+      <span>Рекорд: <b id="best">0</b></span>
+    </div>
+
+    <canvas id="game"></canvas>
+
+    <div class="overlay" id="overlay">
+      <h2 id="ovTitle">Готова?</h2>
+      <p id="ovText">Катай ракушку, собирай светящиеся капельки.<br>Гири падают — уворачивайся! 🎀</p>
+      <button class="btn" id="startBtn">✨ Начать</button>
+    </div>
+
+    <div class="foot">Сделано с ❤️ · работает прямо в браузере</div>
+  </div>
+
+<script>
+(() => {
+'use strict';
+const canvas  = document.getElementById('game');
+const ctx     = canvas.getContext('2d');
+const overlay = document.getElementById('overlay');
+const ovTitle = document.getElementById('ovTitle');
+const ovText  = document.getElementById('ovText');
+const startBtn= document.getElementById('startBtn');
+const scoreEl = document.getElementById('score');
+const bestEl  = document.getElementById('best');
+
+let best = +(localStorage.getItem('ballBest') || 0);
+bestEl.textContent = best;
+
+let cssW = 0, cssH = 0;
+function resize(){
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const bw = Math.round(w * devicePixelRatio), bh = Math.round(h * devicePixelRatio);
+  if (canvas.width !== bw || canvas.height !== bh){
+    canvas.width = bw; canvas.height = bh;
+  }
+  cssW = w; cssH = h;
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  if (!state.running) draw(performance.now());
+}
+let rzTimer = null;
+addEventListener('resize', () => { clearTimeout(rzTimer); rzTimer = setTimeout(resize, 100); });
+
+const state = { running:false, over:false, score:0, mouseX:null, lastT:0 };
+const ball  = { x:0, y:0, r:15, vy:0 };
+let coins = [], blocks = [], fireflies = [], leaves = [];
+let spawnT = 0, blockT = 0;
+
+function reset(){
+  state.running = true; state.over = false; state.score = 0;
+  state.mouseX  = null;
+  ball.x = cssW/2; ball.y = cssH-70; ball.vy = 0;
+  coins = []; blocks = [];
+  spawnT = blockT = 0;
+  scoreEl.textContent = '0';
+}
+function makeScenery(){
+  fireflies = [];
+  for (let i=0;i<32;i++) fireflies.push({
+    x: Math.random(), y: Math.random(),
+    s: Math.random()*1.6+.7, tw: Math.random()*6,
+    dx:(Math.random()-.5)*.02, dy:(Math.random()-.5)*.012
+  });
+  leaves = [];
+  for (let i=0;i<10;i++) leaves.push({
+    x: Math.random(), y: Math.random(),
+    s: 4+Math.random()*5, rot: Math.random()*6, vr: (Math.random()-.5)*1.2,
+    vy: 8+Math.random()*14, sway: Math.random()*6
+  });
+}
+
+function start(){
+  reset();
+  overlay.classList.add('hidden');
+}
+startBtn.addEventListener('click', start);
+
+function gameOver(){
+  state.running = false; state.over = true;
+  if (state.score > best){
+    best = state.score;
+    localStorage.setItem('ballBest', best);
+    bestEl.textContent = best;
+  }
+  ovTitle.textContent = 'Ракушка устала 🐚';
+  ovText.innerHTML = 'Твой счёт: <b>' + state.score + '</b><br>Рекорд: <b>' + best + '</b>';
+  startBtn.textContent = '🌿 Ещё раз';
+  overlay.classList.remove('hidden');
+}
+
+canvas.addEventListener('pointermove', e => {
+  state.mouseX = e.clientX - canvas.getBoundingClientRect().left;
+});
+canvas.addEventListener('pointerdown', e => {
+  state.mouseX = e.clientX - canvas.getBoundingClientRect().left;
+});
+
+if (!ctx.roundRect){
+  CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+    r = Math.min(r, w/2, h/2);
+    this.moveTo(x+r,y); this.arcTo(x+w,y,x+w,y+h,r); this.arcTo(x+w,y+h,x,y+h,r);
+    this.arcTo(x,y+h,x,y,r); this.arcTo(x,y,x+w,y,r); this.closePath();
+  };
+}
+
+function spawn(now){
+  const w = cssW;
+  if (now - spawnT > 900){
+    spawnT = now;
+    coins.push({ x: 20 + Math.random()*(w-40), y: -20, r: 9 });
+  }
+  const gap = Math.max(420, 1100 - state.score*12);
+  if (now - blockT > gap){
+    blockT = now;
+    blocks.push({
+      x: 25 + Math.random()*(w-50), y: -46,
+      w: 30+Math.random()*14,          // диаметр тела гири
+      speed: 2.2 + Math.random()*1.5 + state.score*0.02,
+      rot: (Math.random()-.5)*.6       // лёгкий наклон
+    });
+  }
+}
+
+// --- Ракушка-гребешок: веер с рёбрышками, перламутр
+function drawShell(x, y, r, t){
+  const bob = Math.sin(t/300)*1.5;
+  const yb = y + bob;
+
+  // геометрия веера: створка снизу (замочек) раскрывается вверх
+  const hy  = yb + r*0.95;      // точка замка
+  const ty  = yb - r*0.85;      // уровень верхнего края
+  const hw  = r*1.05;           // полуширина
+
+  // верхний край с волнистыми выступами
+  function topPoint(k){ // k: 0..1 слева направо
+    return [ x - hw + 2*hw*k, ty + Math.abs(Math.cos(k*Math.PI*4))*r*0.1 ];
+  }
+  const N = 4; // выступов
+
+  // тело створки
+  const g = ctx.createLinearGradient(x, ty-r*0.1, x, hy);
+  g.addColorStop(0,  '#fff5fa');
+  g.addColorStop(.4, '#fbcfe8');
+  g.addColorStop(1,  '#d489ab');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(x, hy);
+  ctx.quadraticCurveTo(x - hw*1.25, yb - r*0.1, x - hw, ty);
+  for (let i=0;i<=N;i++){
+    const [px,py] = topPoint(i/N);
+    if (i===0) ctx.lineTo(px, py);
+    else {
+      const [pa] = [topPoint((i-.5)/N)];
+      ctx.quadraticCurveTo(pa[0], pa[1] - r*0.12, px, py);
+    }
+  }
+  ctx.quadraticCurveTo(x + hw*1.25, yb - r*0.1, x, hy);
+  ctx.closePath();
+  ctx.fill();
+
+  // рёбрышки от замка к краю
+  ctx.strokeStyle = 'rgba(197,116,155,.6)';
+  ctx.lineWidth = 1.4;
+  const M = 9;
+  for (let i=1;i<M;i++){
+    const k = i/M;
+    const [px,py] = topPoint(k);
+    ctx.beginPath();
+    ctx.moveTo(x, hy);
+    ctx.quadraticCurveTo(x + (px-x)*0.5 - (px-x)*0.12, (hy+py)/2, px, py);
+    ctx.stroke();
+  }
+
+  // «ушки» у замка и сам замочек
+  ctx.fillStyle = '#c97ba3';
+  ctx.beginPath(); ctx.ellipse(x - hw*0.42, hy - r*0.12, r*0.22, r*0.1, -0.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(x + hw*0.42, hy - r*0.12, r*0.22, r*0.1,  0.5, 0, 7); ctx.fill();
+
+  // перламутровые блики
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  ctx.beginPath(); ctx.ellipse(x - hw*0.35, yb - r*0.35, r*0.3, r*0.12, -0.4, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.35)';
+  ctx.beginPath(); ctx.ellipse(x + hw*0.3, yb - r*0.15, r*0.16, r*0.08, 0.4, 0, 7); ctx.fill();
+
+  // контур
+  ctx.strokeStyle = 'rgba(160,90,130,.8)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+
+// --- Классическая чугунная гиря с бантиком
+function drawKettlebell(b, t){
+  const r = b.w/2;
+  const cy = b.y + r + 12;
+  ctx.save();
+  ctx.translate(b.x + r, cy);
+  ctx.rotate(b.rot + Math.sin(t/500 + b.x)*0.04);
+
+  // --- ручка-дужка: толстая, слегка расширенная к телу
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#23232a';
+  ctx.lineWidth = r*0.34;
+  ctx.beginPath(); ctx.arc(0, -r*0.42, r*0.6, Math.PI*1.05, -Math.PI*0.05); ctx.stroke();
+  // металлический отблеск на ручке
+  ctx.strokeStyle = '#5a5a66';
+  ctx.lineWidth = r*0.1;
+  ctx.beginPath(); ctx.arc(0, -r*0.42, r*0.6, Math.PI*1.15, -Math.PI*0.2); ctx.stroke();
+
+  // --- чугунное «пузатое» тело: чуть приплюснутый сверху и снизу шар
+  const g = ctx.createRadialGradient(-r*.35, -r*.4, 2, 0, r*.05, r*1.15);
+  g.addColorStop(0,  '#6b6b76');
+  g.addColorStop(.45,'#3d3d46');
+  g.addColorStop(.85,'#26262c');
+  g.addColorStop(1,  '#1b1b20');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(-r, 0);
+  ctx.quadraticCurveTo(-r*1.02, -r*0.72, -r*0.42, -r*0.88); // левый бок к плечу
+  ctx.lineTo(r*0.42, -r*0.88);
+  ctx.quadraticCurveTo(r*1.02, -r*0.72, r, 0);
+  ctx.quadraticCurveTo(r*0.9, r*0.8, 0, r*0.92);           // пузо и низ
+  ctx.quadraticCurveTo(-r*0.9, r*0.8, -r, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  // плоское основание (гиря стоит)
+  ctx.fillStyle = '#151519';
+  ctx.beginPath(); ctx.ellipse(0, r*0.86, r*0.55, r*0.16, 0, 0, 7); ctx.fill();
+
+  // литой ободок
+  ctx.strokeStyle = 'rgba(120,120,135,.5)';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(0, 0, r*0.78, 0, 7); ctx.stroke();
+
+  // цифры — выдавленные, как литьё
+  ctx.fillStyle = 'rgba(10,10,12,.9)';
+  ctx.font = 'bold ' + Math.round(r*0.85) + 'px Georgia, serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('16', r*0.02, r*0.16);
+  ctx.fillStyle = 'rgba(200,200,215,.35)';
+  ctx.fillText('16', r*0.02, r*0.13);
+
+  // блик на пузе
+  ctx.fillStyle = 'rgba(255,255,255,.16)';
+  ctx.beginPath(); ctx.ellipse(-r*.38, -r*.3, r*.24, r*.13, -.6, 0, 7); ctx.fill();
+
+  // --- бантик на ручке
+  const bx = 0, by = -r*0.42 - r*0.6 - r*0.18;
+  ctx.fillStyle = '#fb7185';
+  ctx.beginPath(); ctx.ellipse(bx-7, by, 6.5, 4.5, -.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(bx+7, by, 6.5, 4.5,  .5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#e11d48';
+  ctx.beginPath(); ctx.arc(bx, by, 3.2, 0, 7); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.ellipse(bx-7, by-1, 4.5, 2, -.5, 0, 7); ctx.stroke();
+
+  ctx.restore();
+}
+
+function draw(t){
+  const w = cssW, h = cssH, floor = h - 30;
+  ctx.clearRect(0, 0, w, h);
+
+  // падающие листики (фон)
+  for (const l of leaves){
+    ctx.save();
+    ctx.translate(l.x*w, l.y*(h+30)-15);
+    ctx.rotate(l.rot);
+    ctx.fillStyle = 'rgba(167,243,208,.35)';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, l.s, l.s*.45, 0, 0, 7);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // светлячки
+  for (const f of fireflies){
+    const glow = .35 + .65*Math.abs(Math.sin(t/700 + f.tw));
+    ctx.globalAlpha = glow*.9;
+    ctx.fillStyle = '#fde68a';
+    ctx.shadowColor = '#fde68a'; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.arc(f.x*w, f.y*(h-40), f.s, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  ctx.globalAlpha = 1;
+
+  // светящиеся капельки
+  for (const c of coins){
+    ctx.shadowColor = '#7dd3fc'; ctx.shadowBlur = 12;
+    ctx.fillStyle = '#bae6fd';
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.r, 0, 7); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(255,255,255,.7)';
+    ctx.beginPath(); ctx.arc(c.x-2.5, c.y-2.5, c.r*.3, 0, 7); ctx.fill();
+  }
+
+  // гири с бантиком
+  for (const b of blocks){
+    drawKettlebell(b, t);
+  }
+
+  // земля — лесная тропинка
+  const fg = ctx.createLinearGradient(0, floor+8, 0, h);
+  fg.addColorStop(0,'rgba(52,90,60,.5)'); fg.addColorStop(1,'rgba(20,45,30,.6)');
+  ctx.fillStyle = fg;
+  ctx.beginPath(); ctx.roundRect(0, floor+16, w, h-floor, 8); ctx.fill();
+
+  if (state.running || state.over){
+    drawShell(ball.x, ball.y, ball.r, t);
+  }
+}
+
+function loop(now){
+  const dt = Math.min((now - state.lastT)/1000, .033);
+  state.lastT = now;
+  const h = cssH, floor = h - 30;
+
+  // фон живёт всегда
+  for (const f of fireflies){
+    f.x += f.dx*dt; f.y += f.dy*dt;
+    if (f.x<0||f.x>1) f.dx*=-1;
+    if (f.y<0||f.y>1) f.dy*=-1;
+  }
+  for (const l of leaves){
+    l.y += l.vy*dt/100; l.rot += l.vr*dt;
+    l.x += Math.sin(now/900 + l.sway)*0.0004;
+    if (l.y > 1.1){ l.y = -0.05; l.x = Math.random(); }
+  }
+
+  if (state.running){
+    spawn(now);
+    for (const c of coins) c.y += 120*dt;
+    for (const b of blocks) b.y += b.speed*140*dt;
+
+    ball.vy += 1400*dt;
+    ball.y  += ball.vy*dt;
+    if (ball.y > floor){
+      ball.y = floor;
+      ball.vy = -Math.abs(ball.vy)*0.55;
+      if (Math.abs(ball.vy) < 60) ball.vy = -260;
+    }
+    if (state.mouseX != null)
+      ball.x += (state.mouseX - ball.x)*0.22;
+
+    for (let i = coins.length-1; i >= 0; i--){
+      const c = coins[i];
+      if (Math.hypot(c.x-ball.x, c.y-ball.y) < c.r + ball.r){
+        coins.splice(i,1);
+        state.score++; scoreEl.textContent = state.score;
+      } else if (c.y > h+20) coins.splice(i,1);
+    }
+    for (let i = blocks.length-1; i >= 0; i--){
+      const b = blocks[i];
+      const r = b.w/2;
+      const bx = b.x + r, by = b.y + r + 12;   // центр тела гири
+      const hitR = r + ball.r*0.75;
+      if (Math.hypot(bx-ball.x, by-ball.y) < hitR){ gameOver(); break; }
+      if (b.y - 46 > h+40) blocks.splice(i,1);
+    }
+  }
+  draw(now);
+  requestAnimationFrame(loop);
+}
+
+makeScenery();
+resize();
+state.lastT = performance.now();
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
